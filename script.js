@@ -1,78 +1,130 @@
 const header = document.querySelector("[data-header]");
 const nav = document.querySelector("[data-nav]");
 const navToggle = document.querySelector("[data-nav-toggle]");
-const year = document.querySelector("[data-year]");
-const revealItems = document.querySelectorAll(".reveal");
-const sectionLinks = document.querySelectorAll("[data-section-link]");
-const observedSections = document.querySelectorAll("[data-section]");
+const yearEl = document.querySelector("[data-year]");
+const views = Array.from(document.querySelectorAll("[data-view]"));
+const navLinks = Array.from(document.querySelectorAll("[data-nav-link]"));
 
-if (year) {
-  year.textContent = new Date().getFullYear();
+const VALID = views.map((view) => view.id);
+const DEFAULT_VIEW = "inicio";
+
+const TITLES = {
+  inicio: "Mi Asesor Legal | Firma Legal",
+  conozcanos: "Conózcanos | Mi Asesor Legal",
+  servicios: "Servicios | Mi Asesor Legal",
+  recursos: "Recursos | Mi Asesor Legal",
+  contacto: "Contacto | Mi Asesor Legal",
+};
+
+/* Dynamic year */
+if (yearEl) {
+  yearEl.textContent = new Date().getFullYear();
 }
 
+/* Header background on scroll */
 const syncHeader = () => {
   header?.classList.toggle("is-scrolled", window.scrollY > 18);
 };
-
 syncHeader();
 window.addEventListener("scroll", syncHeader, { passive: true });
 
+/* Mobile nav toggle */
 navToggle?.addEventListener("click", () => {
   const isOpen = nav?.classList.toggle("is-open");
   navToggle.setAttribute("aria-expanded", String(Boolean(isOpen)));
   navToggle.setAttribute("aria-label", isOpen ? "Cerrar menú" : "Abrir menú");
 });
 
-nav?.addEventListener("click", (event) => {
-  if (event.target instanceof HTMLAnchorElement) {
-    nav.classList.remove("is-open");
-    navToggle?.setAttribute("aria-expanded", "false");
-    navToggle?.setAttribute("aria-label", "Abrir menú");
-  }
-});
-
-const syncActiveSection = () => {
-  if (!sectionLinks.length || !observedSections.length) {
-    return;
-  }
-
-  let activeId = "inicio";
-
-  observedSections.forEach((section) => {
-    const rect = section.getBoundingClientRect();
-    if (rect.top <= 180 && rect.bottom >= 180) {
-      activeId = section.id;
-    }
-  });
-
-  if (window.scrollY < window.innerHeight * 0.45) {
-    activeId = "inicio";
-  }
-
-  sectionLinks.forEach((link) => {
-    const target = link.getAttribute("href");
-    link.classList.toggle("is-active", target === `#${activeId}`);
-  });
+const closeNav = () => {
+  nav?.classList.remove("is-open");
+  navToggle?.setAttribute("aria-expanded", "false");
+  navToggle?.setAttribute("aria-label", "Abrir menú");
 };
 
-if ("IntersectionObserver" in window) {
-  const observer = new IntersectionObserver(
+/* Reveal animation — (re)observe the items inside a freshly shown view */
+const supportsObserver = "IntersectionObserver" in window;
+let revealObserver = null;
+
+if (supportsObserver) {
+  revealObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           entry.target.classList.add("is-visible");
-          observer.unobserve(entry.target);
+          revealObserver.unobserve(entry.target);
         }
       });
     },
-    { threshold: 0.16 }
+    { threshold: 0.12 }
   );
-
-  revealItems.forEach((item) => observer.observe(item));
-} else {
-  revealItems.forEach((item) => item.classList.add("is-visible"));
 }
 
-syncActiveSection();
-window.addEventListener("scroll", syncActiveSection, { passive: true });
-window.addEventListener("hashchange", syncActiveSection);
+const playReveal = (view) => {
+  const items = view.querySelectorAll(".reveal");
+  items.forEach((item) => item.classList.remove("is-visible"));
+  if (supportsObserver) {
+    items.forEach((item) => revealObserver.observe(item));
+  } else {
+    items.forEach((item) => item.classList.add("is-visible"));
+  }
+};
+
+/* Router */
+const normalize = (hash) => {
+  const id = (hash || "").replace(/^#/, "");
+  return VALID.includes(id) ? id : DEFAULT_VIEW;
+};
+
+const showView = (rawHash) => {
+  const id = normalize(rawHash);
+  const target = document.getElementById(id);
+  if (!target) return;
+
+  views.forEach((view) => {
+    const active = view === target;
+    view.classList.toggle("is-active", active);
+    view.hidden = !active;
+  });
+
+  navLinks.forEach((link) => {
+    link.classList.toggle("is-active", link.getAttribute("href") === `#${id}`);
+  });
+
+  document.title = TITLES[id] || TITLES.inicio;
+  window.scrollTo(0, 0);
+  syncHeader();
+  playReveal(target);
+
+  /* Move focus to the view heading for accessibility (skip on first paint) */
+  const heading = target.querySelector("[tabindex='-1'], h1, h2");
+  if (heading && document.body.dataset.routed === "true") {
+    heading.focus({ preventScroll: true });
+  }
+};
+
+/* Intercept in-page anchor links (data-anchor) so they scroll within the active view */
+document.addEventListener("click", (event) => {
+  const anchor = event.target.closest("[data-anchor]");
+  if (!anchor) return;
+  const targetId = anchor.getAttribute("href")?.replace(/^#/, "");
+  const el = targetId && document.getElementById(targetId);
+  if (el && el.closest("[data-view]")?.classList.contains("is-active")) {
+    event.preventDefault();
+    closeNav();
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+
+/* Close the mobile menu whenever a view link is used */
+nav?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-nav-link]")) {
+    closeNav();
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  showView(window.location.hash);
+  document.body.dataset.routed = "true";
+});
+
+showView(window.location.hash);
